@@ -133,13 +133,37 @@ static int earliest_semester_by_prerequisites(const CourseGraph *graph, const in
     return earliest_semester;
 }
 
-static int choose_semester(const TeachingPlan *plan, int start_semester, int credit, int strategy)
+static void calculate_required_after_semesters(const CourseGraph *graph, const int order[], int required_after[])
+{
+    int i;
+
+    for (i = 0; i < graph->course_count; i++) {
+        required_after[i] = 0;
+    }
+
+    for (i = graph->course_count - 1; i >= 0; i--) {
+        int course_index = order[i];
+        int j;
+        for (j = 0; j < graph->edges[course_index].count; j++) {
+            int next_index = graph->edges[course_index].to_indexes[j];
+            if (required_after[next_index] + 1 > required_after[course_index]) {
+                required_after[course_index] = required_after[next_index] + 1;
+            }
+        }
+    }
+}
+
+static int choose_semester(const TeachingPlan *plan, int start_semester, int latest_semester, int credit, int strategy)
 {
     int i;
     int best_semester = -1;
     int best_credit = 0;
 
-    for (i = start_semester; i < plan->semester_count; i++) {
+    if (latest_semester >= plan->semester_count) {
+        latest_semester = plan->semester_count - 1;
+    }
+
+    for (i = start_semester; i <= latest_semester; i++) {
         if (!can_place_course(plan, i, credit)) {
             continue;
         }
@@ -159,6 +183,7 @@ int teaching_service_build_plan(const CourseGraph *graph, int semester_count, in
 {
     int order[MAX_COURSES];
     int placed_semesters[MAX_COURSES];
+    int required_after[MAX_COURSES];
     int i;
 
     if (graph == 0 || plan == 0 || semester_count <= 0 || semester_count > MAX_SEMESTERS || credit_limit <= 0) {
@@ -171,6 +196,7 @@ int teaching_service_build_plan(const CourseGraph *graph, int semester_count, in
         return 0;
     }
 
+    calculate_required_after_semesters(graph, order, required_after);
     teaching_service_init_plan(plan, semester_count, credit_limit);
     for (i = 0; i < graph->course_count; i++) {
         placed_semesters[i] = -1;
@@ -179,7 +205,12 @@ int teaching_service_build_plan(const CourseGraph *graph, int semester_count, in
     for (i = 0; i < graph->course_count; i++) {
         int course_index = order[i];
         int start_semester = earliest_semester_by_prerequisites(graph, placed_semesters, course_index);
-        int semester_index = choose_semester(plan, start_semester, graph->courses[course_index].credit, strategy);
+        int latest_semester = semester_count - 1 - required_after[course_index];
+        int semester_index;
+        if (start_semester > latest_semester) {
+            return 0;
+        }
+        semester_index = choose_semester(plan, start_semester, latest_semester, graph->courses[course_index].credit, strategy);
         if (semester_index < 0) {
             return 0;
         }
